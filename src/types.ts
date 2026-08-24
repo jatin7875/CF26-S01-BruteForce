@@ -1,0 +1,10 @@
+export type Severity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type EventCategory = "TRAFFIC" | "EMERGENCY" | "WEATHER" | "CITIZEN" | "UTILITY" | "TRANSPORT";
+export type CityLocation = { lat: number; lng: number; name: string };
+export type CityEvent = { eventId:string; eventType:string; category:EventCategory; source:string; eventTime:string; receivedAt:string; location:CityLocation; severity:Severity; schemaVersion:number; correlationId?:string; status:"PROCESSED"|"DUPLICATE"|"PENDING"; payload:Record<string,unknown> };
+export type Delivery = { service:string; status:"DELIVERED"|"PENDING"|"FAILED" };
+export type TimelineEntry = { time:string; category:string; title:string; source:string; severity:Severity; eventId:string };
+export type Incident = { incidentId:string; title:string; severityScore:number; severityLevel:Severity; status:"ACTIVE"|"MONITORING"|"RESOLVED"; location:CityLocation; eventCount:number; firstEventTime:string; lastEventTime:string; targetServices:string[]; deliveries:Delivery[]; timeline:TimelineEntry[] };
+export type CityService = { serviceId:string; name:string; status:"ONLINE"|"OFFLINE"|"RECOVERING"; consumerLag:number|null; delivered:number; pending:number; failed:number; lastSeen:string };
+export type ProvenanceStep = { component:string; action:string; time:string; duration:string; status:"SUCCESS"|"PENDING"; detail:string };
+export type LoadPoint = { time:string; requests:number; latency:number; processed:number; lag:number; errors:number };

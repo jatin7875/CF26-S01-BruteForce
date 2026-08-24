@@ -1,0 +1,1 @@
+import { Link } from "react-router-dom";export function NotFoundPage(){return <div className="not-found"><code>404</code><h1>Operational view not found</h1><p>The requested CityPulse route does not exist.</p><Link to="/overview">Return to operations overview</Link></div>}
