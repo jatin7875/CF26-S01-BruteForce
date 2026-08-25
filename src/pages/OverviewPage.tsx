@@ -1,11 +1,58 @@
 "use client";
+
+import { memo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { ActivityChart } from "../components/Charts";import { CityMap } from "../components/CityMap";import { LoadingRows,MetricStrip,PageHeader,SeverityBadge } from "../components/Common";import { cityApi } from "../services/api";
-export function OverviewPage(){const nav=useNavigate();const {data:incidents}=useQuery({queryKey:['incidents'],queryFn:cityApi.getIncidents});const {data:events}=useQuery({queryKey:['events'],queryFn:cityApi.getEvents});const {data:metrics}=useQuery({queryKey:['metrics'],queryFn:cityApi.getMetrics});return <>
- <PageHeader eyebrow="OPERATIONS OVERVIEW" title="City operational picture" actions={<div className="updated">LIVE · Updated 4 sec ago</div>}/>
- <MetricStrip items={[{label:"EVENTS / SEC",value:824,note:"↑ 12% from baseline"},{label:"ACTIVE INCIDENTS",value:18,note:"6 require action"},{label:"CRITICAL",value:3,note:"1 updated now"},{label:"DUPLICATES",value:127,note:"safely rejected"},{label:"SERVICES ONLINE",value:"11 / 12",note:"1 offline"},{label:"CONSUMER LAG",value:24,note:"within target"}]}/>
- <div className="overview-grid"><section className="panel map-panel"><div className="panel-head"><div><span>LIVE CITY MAP</span><small>8 active zones · 24 visible signals</small></div><div><button>Layers</button><button>Reset view</button></div></div>{incidents?<CityMap incidents={incidents}/>:<LoadingRows/>}</section>
- <section className="panel incident-panel"><div className="panel-head"><div><span>PRIORITY INCIDENTS</span><small>Sorted by operational severity</small></div><button onClick={()=>nav('/incidents')}>View all</button></div>{incidents?.slice(0,3).map(x=><button onClick={()=>nav(`/incidents/${x.incidentId}`)} className={`incident-row ${x.severityLevel.toLowerCase()}`} key={x.incidentId}><div><code>{x.incidentId}</code><b>{x.title}</b><small>{x.location.name} · updated 18 sec ago</small></div><div><SeverityBadge value={x.severityLevel}/><strong>{x.severityScore}</strong></div></button>)}<div className="dispatch"><span>SERVICE DELIVERY · INC-401</span>{incidents?.[0].deliveries.map(d=><div key={d.service}><b>{d.service}</b><small className={d.status==='PENDING'?'pending':''}>{d.status}</small></div>)}</div></section></div>
- <div className="lower-grid"><section className="panel"><div className="panel-head"><div><span>EVENT ACTIVITY</span><small>Events per minute · last 30 minutes</small></div><button>All categories</button></div><div className="chart-pad">{metrics&&<ActivityChart data={metrics.activity}/>}</div></section><section className="panel"><div className="panel-head"><div><span>LIVE EVENT STREAM</span><small>Normalized event feed</small></div><span className="live-dot">● LIVE</span></div><div className="event-feed">{events?.slice(0,6).map(x=><button key={x.eventId} onClick={()=>nav('/events')}><time>{x.eventTime.slice(11,19)}</time><b>{x.category}</b><span>{x.eventType}</span><small>{x.location.name}</small></button>)}</div></section></div>
- </>}
+import { ActivityChart } from "../components/Charts";
+import { CityMap } from "../components/CityMap";
+import { EmptyState, LoadingRows, MetricStrip, PageHeader, SeverityBadge } from "../components/Common";
+import { useRealtime } from "../realtime/RealtimeProvider";
+import { cityApi } from "../services/api";
+import type { CityEvent, Incident } from "../types";
+
+const IncidentRow = memo(function IncidentRow({ incident, onClick }: { incident: Incident, onClick: () => void }) {
+  return (
+    <button onClick={onClick} className={`incident-row ${incident.severityLevel.toLowerCase()}`}>
+      <div>
+        <code>{incident.incidentId}</code>
+        <b>{incident.title}</b>
+        <small>{incident.location.name} · {new Date(incident.lastEventTime).toLocaleTimeString()}</small>
+      </div>
+      <div>
+        <SeverityBadge value={incident.severityLevel}/>
+        <strong>{incident.severityScore}</strong>
+      </div>
+    </button>
+  );
+});
+
+export function OverviewPage() {
+  const nav = useNavigate();
+  const {status:socketStatus} = useRealtime();
+  const {data:summary,isError,refetch} = useQuery({queryKey:["dashboard"],queryFn:cityApi.getDashboardSummary});
+  const {data:incidents} = useQuery({queryKey:["incidents"],queryFn:cityApi.getIncidents,refetchInterval:30_000});
+  const {data:events=[]} = useQuery({queryKey:["events"],queryFn:cityApi.getEvents});
+  const {data:liveMarkers=[]} = useQuery<CityEvent[]>({queryKey:["liveEventMarkers"],queryFn:async()=>[],staleTime:Infinity});
+  const {data:metrics} = useQuery({queryKey:["metrics"],queryFn:cityApi.getMetrics});
+  const primary = incidents?.find(item=>item.severityLevel==="CRITICAL"&&item.status!=="RESOLVED") ?? incidents?.[0];
+  if (isError) return <EmptyState><b>Unable to load the operational overview.</b><button className="secondary-button" onClick={()=>refetch()}>Retry API connection</button></EmptyState>;
+  return <>
+    <PageHeader eyebrow="OPERATIONS OVERVIEW" title="City operational picture" actions={<div className={`updated socket-${socketStatus.toLowerCase()}`}>EVENT FABRIC · {socketStatus}</div>}/>
+    <MetricStrip items={[
+      {label:"INCOMING / SEC",value:metrics?.ingestion.incomingPerSecond??"—",note:"accepted + rejected + duplicate"},
+      {label:"ACTIVE INCIDENTS",value:summary?.activeIncidents??"—",note:"from PostgreSQL"},
+      {label:"CRITICAL",value:summary?.criticalIncidents??"—",note:"unresolved incidents"},
+      {label:"DUPLICATES",value:summary?.duplicateEvents??"—",note:"suppressed safely"},
+      {label:"SERVICES ONLINE",value:summary?`${summary.onlineServices} / ${summary.totalServices}`:"—",note:"persisted health"},
+      {label:"KAFKA LAG",value:metrics?.kafka.consumerLag??summary?.consumerLag??"—",note:`${metrics?.kafka.activeConsumers??"—"} active consumer`},
+    ]}/>
+    <div className="overview-grid">
+      <section className="panel map-panel"><div className="panel-head"><div><span>LIVE CITY MAP</span><small>{liveMarkers.length} real-time event markers · {incidents?.length??0} persisted incidents</small></div><div><button>Layers</button><button>Reset view</button></div></div>{incidents?<CityMap incidents={incidents} events={liveMarkers}/>:<LoadingRows/>}</section>
+      <section className="panel incident-panel"><div className="panel-head"><div><span>PRIORITY INCIDENTS</span><small>Loaded from FastAPI</small></div><button onClick={()=>nav("/incidents")}>View all</button></div>{incidents?.slice(0,3).map(x=><IncidentRow key={x.incidentId} incident={x} onClick={()=>nav(`/incidents/${x.incidentId}`)} />)}{primary&&<div className="dispatch"><span>SERVICE DELIVERY · {primary.incidentId}</span>{primary.deliveries.map(d=><div key={d.service}><b>{d.service}</b><small className={d.status==="PENDING"?"pending":""}>{d.status}</small></div>)}</div>}</section>
+    </div>
+    <div className="lower-grid">
+      <section className="panel"><div className="panel-head"><div><span>EVENT ACTIVITY</span><small>PostgreSQL events grouped by minute</small></div><button>All categories</button></div><div className="chart-pad">{metrics&&<ActivityChart data={metrics.activity}/>}</div></section>
+      <section className="panel"><div className="panel-head"><div><span>LIVE EVENT STREAM</span><small>REST snapshot + WebSocket updates</small></div><span className={`live-dot socket-text-${socketStatus.toLowerCase()}`}>● {socketStatus}</span></div><div className="event-feed">{events.slice(0,6).map(x=><button key={x.eventId} onClick={()=>nav("/events")}><time>{new Date(x.eventTime).toLocaleTimeString()}</time><b>{x.category}</b><span>{x.eventType}</span><small>{x.location.name}</small></button>)}</div></section>
+    </div>
+  </>;
+}

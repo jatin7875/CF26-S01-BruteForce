@@ -28,6 +28,8 @@ yarn-error.log*
 
 # local environment
 .env*
+!.env.example
+!backend/.env.example
 
 # deployment and generated files
 .vercel
@@ -37,3 +39,7 @@ next-env.d.ts
 /outputs/
 /work/
 *.tsbuildinfo
+backend/.venv/
+backend/.pytest_cache/
+backend/**/__pycache__/
+backend/.coverage
